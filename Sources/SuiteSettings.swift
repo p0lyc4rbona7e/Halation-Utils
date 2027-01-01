@@ -23,6 +23,9 @@ struct SuiteSettings:View {
     @AppStorage("dockDelay") var delay=0.34
     @AppStorage("dockOtherSpaces") var spaces=true
     @AppStorage("previewSize") var size=0
+    @AppStorage("dockTitles") var titles=true
+    @AppStorage("dockCadence") var cadence=1.0
+    @AppStorage("dockMotion") var motion=true
     @State var page=0
     @State var login=SMAppService.mainApp.status
 
@@ -30,7 +33,7 @@ struct SuiteSettings:View {
         Button {page=id} label:{
             HStack(spacing:10) {
                 Image(systemName:symbol).frame(width:17).foregroundStyle(page==id ? Color.accentColor:Color.secondary)
-                Text(title).fontWeight(page==id ? .medium:.regular)
+                Text(title).lineLimit(1).minimumScaleFactor(0.88).fontWeight(page==id ? .medium:.regular)
                 Spacer()
                 if let state {Circle().fill(state ? Color.mint:Color.secondary.opacity(0.3)).frame(width:7,height:7).accessibilityLabel(state ? "On":"Off")}
             }.padding(.horizontal,10).frame(height:34).contentShape(Rectangle())
@@ -57,6 +60,10 @@ struct SuiteSettings:View {
             } else {
                 VStack(alignment:.leading,spacing:0) {
                     Text(["General","Dynamic Notch","Dynamic Dock"][page]).font(.title2.bold()).padding(.top,24).padding(.horizontal,22)
+                    if page==2 && enabled {
+                        DockSettingsPreview(live:dock.model,dock:dock)
+                            .padding(.horizontal,20).padding(.top,12)
+                    }
                     Form {
                         if page==0 {
                             Section("Modules") {
@@ -80,6 +87,13 @@ struct SuiteSettings:View {
                                 Picker("Hover delay",selection:$delay) {
                                     Text("Short").tag(0.16);Text("Standard").tag(0.34);Text("Long").tag(0.6)
                                 }
+                                Picker("Thumbnail refresh",selection:$cadence) {
+                                    Text("Every half second").tag(0.5)
+                                    Text("Every second").tag(1.0)
+                                    Text("Every 3 seconds").tag(3.0)
+                                }
+                                Toggle("Show window titles",isOn:$titles).onChange(of:titles){dock.dismiss()}
+                                Toggle("Animate placeholders",isOn:$motion)
                                 Toggle("Include windows from other Spaces",isOn:$spaces).onChange(of:spaces){dock.indexSpace()}
                             }.disabled(!enabled)
                             if enabled {access}

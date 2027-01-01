@@ -4,6 +4,7 @@ import SwiftUI
 struct HaloPlaceholder:View {
     let fullscreen:Bool
     let seed:UInt32
+    @AppStorage("dockMotion") var motion=true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -13,8 +14,8 @@ struct HaloPlaceholder:View {
         let colors:[Color]=[Color(red:0.45,green:0.74,blue:0.85),
                             Color(red:0.64,green:0.54,blue:0.89),
                             Color(red:0.90,green:0.62,blue:0.69)]
-        TimelineView(.animation(minimumInterval:1.0/20,paused:reduced)) { context in
-            let time=(reduced ? 0 : context.date.timeIntervalSinceReferenceDate*0.26)+Double(seed%13)
+        TimelineView(.animation(minimumInterval:1.0/20,paused:reduced || !motion)) { context in
+            let time=((reduced || !motion) ? 0 : context.date.timeIntervalSinceReferenceDate*0.26)+Double(seed%13)
             Canvas { canvas,size in
                 let box=Path(CGRect(origin:.zero,size:size))
                 canvas.fill(box,with:.color(base))

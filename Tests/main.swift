@@ -30,6 +30,16 @@ precondition(!remote.include(otherSpaces:false,identified:true))
 precondition(local.include(otherSpaces:false,identified:true))
 print("Cross-Space matching and visibility checks passed")
 
+let layout:[String:Any]=["fs_wid":999,"TileLayoutManager":["TileSpaces":[["TileWindowID":74],["TileWindowID":92]]]]
+precondition(SpaceWindow.Membership.tiles(layout)==Set([74,92]))
+precondition(SpaceWindow.Membership.tiles([:]).isEmpty)
+let mixed=[74,75,78,7785,92].map{ id in
+    SpaceWindow(id:UInt32(id),frame:normal,title:"Same title",visible:false,remote:true,full:true,isTile:[74,92].contains(id))
+}
+precondition(mixed.filter{$0.include(otherSpaces:true,identified:false)}.map(\.id)==[74,92])
+precondition(mixed.filter{$0.include(otherSpaces:false,identified:false)}.isEmpty)
+print("Full-screen helper and Split View checks passed")
+
 if CommandLine.arguments.contains("--live") {
     let pids=Set(NSWorkspace.shared.runningApplications.filter{$0.activationPolicy == .regular}.map(\.processIdentifier))
     let list=SpaceWindow.catalog(pids:pids,shared:[],otherSpaces:true).values.flatMap{$0}
@@ -56,6 +66,7 @@ if CommandLine.arguments.contains("--live") {
         while controller.busy && Date()<deadline {RunLoop.main.run(until:Date().addingTimeInterval(0.02))}
         let cards=Set(controller.model.shots.map(\.id))
         guard expected.isSubset(of:cards) else{print("Missing cards:",expected.subtracting(cards).count);exit(1)}
+        if app.bundleIdentifier=="com.apple.Safari" {print("Safari cards:",cards.count,"remote:",expected.count)}
         checked+=expected.count
     }
     print("Off-Space IDs represented in the Dock card model with capture disabled:",checked)

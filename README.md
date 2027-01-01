@@ -14,6 +14,8 @@ The local DMG is built for the Mac that created it. It uses an ad hoc signature 
 
 - **Dynamic Notch** includes playback, the file shelf, timers, layout and color settings. Optional integrations can request access to music apps, folders, screen audio, Focus or Calendar. Clipboard history is optional and held in memory.
 - **Dynamic Dock** uses Accessibility to find icons and activate windows. Screen Recording supplies window thumbnails. Images are requested on hover and held in memory. Turn off other Spaces in Dock settings to limit previews to visible windows.
+- Dock settings show sample cards until you hover over a real Dock icon. The preview mirrors the same cards in memory. Adjust size, hover delay, titles, placeholder animation and refresh interval there.
+- Full-screen Spaces use macOS tile window IDs when available to exclude auxiliary surfaces without merging same-sized windows in Split View.
 - Window previews adapt to window shape and scroll when the strip is too wide. A moving color field marks a window that macOS identifies without supplying an image. Reduce Motion freezes the effect. WindowServer metadata lets the app show a card even when a window is absent from Accessibility and ScreenCaptureKit. The optional SkyLight lookup checks Space membership without moving windows.
 - The Notch overlay uses an optional private SkyLight interface with an AppKit fallback. Future OS versions may change its behavior.
 

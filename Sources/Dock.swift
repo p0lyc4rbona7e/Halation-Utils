@@ -29,6 +29,7 @@ struct Shot: Identifiable {
     let title: String
     var element:AXUIElement?=nil
     var fullscreen=false
+    var sample=false
 }
 class StateModel: ObservableObject {
     @Published var target = Target(url:URL(fileURLWithPath:"/System/Library/CoreServices/Finder.app"))
@@ -72,22 +73,28 @@ struct DockCard: View {
     @ObservedObject var model:StateModel
     let owner:DockController
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("dockTitles") var titles=true
+    var demo=false
+    var maxWidth:CGFloat?=nil
+    var viewport:CGFloat {min(model.limit,model.total,maxWidth ?? .infinity)}
     @State var hovered:CGWindowID?
     var body:some View {
         if !model.shots.isEmpty {
-            ScrollView(.horizontal,showsIndicators:model.total>model.limit) {
+            ScrollView(.horizontal,showsIndicators:model.total>viewport) {
                 HStack(spacing:4) {
                     ForEach(model.shots) { shot in
                         let focus=hovered==shot.id
-                        Button {owner.showApp(shot)} label:{
+                        Button {if !demo {owner.showApp(shot)}} label:{
                             VStack(alignment:.leading,spacing:4) {
-                                HStack(spacing:5) {
+                                if titles {HStack(spacing:5) {
                                     Image(nsImage:model.target.icon).resizable().frame(width:16,height:16)
                                     Text(shot.title).font(.system(size:11,weight:.medium)).lineLimit(1).truncationMode(.middle)
                                     Spacer(minLength:0)
-                                }.frame(height:18).padding(.horizontal,3)
+                                }.frame(height:18).padding(.horizontal,3)}
                                 Group {
-                                    if let image=shot.image {
+                                    if shot.sample {
+                                        SampleDesktop()
+                                    } else if let image=shot.image {
                                         Image(nsImage:image).resizable().scaledToFit()
                                     } else {
                                         HaloPlaceholder(fullscreen:shot.fullscreen,seed:shot.id)
@@ -106,7 +113,7 @@ struct DockCard: View {
                         }.accessibilityLabel(shot.title)
                     }
                 }
-            }.scrollDisabled(model.total<=model.limit).frame(width:min(model.limit,model.total),height:model.height+32)
+            }.scrollDisabled(model.total<=viewport).frame(width:viewport,height:model.height+(titles ? 32:10))
             .padding(10)
             .modifier(DockGlass())
             .padding(8)
@@ -282,7 +289,7 @@ class DockController: NSObject, ObservableObject {
     func position(){
         guard !model.shots.isEmpty,let screen=anchorScreen else{return}
         let f=screen.frame,icon=iconFrame
-        let h:CGFloat=model.height+68
+        let h:CGFloat=model.height+(UserDefaults.standard.object(forKey:"dockTitles") as? Bool == false ? 46:68)
         let width=model.width+16
         var x=icon.midX-width/2,y=icon.maxY+28
         if icon.minY>f.minY+10 && (icon.minX<f.minX+10 || icon.maxX>f.maxX-10) {
@@ -303,7 +310,8 @@ class DockController: NSObject, ObservableObject {
     func refresh(){
         guard !busy,Date()>next,let pid=model.target.app?.processIdentifier else{return}
         let token=generation
-        busy=true; next=Date().addingTimeInterval(1)
+        let cadence=UserDefaults.standard.double(forKey:"dockCadence")
+        busy=true; next=Date().addingTimeInterval(cadence>0 ? max(0.5,cadence) : 1)
         Task { @MainActor in
             defer {busy=false}
             do {
