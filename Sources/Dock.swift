@@ -44,35 +44,23 @@ class StateModel: ObservableObject {
     var width:CGFloat {min(limit,total)+20}
 }
 struct DockGlass:ViewModifier {
-    @Environment(\.colorScheme) var scheme
-    @Environment(\.accessibilityReduceTransparency) var solid
+    @Environment(\.accessibilityReduceTransparency) private var solid
     private let rim=RoundedRectangle(cornerRadius:27,style:.continuous)
-    func body(content:Content)->some View {
-        let dark=scheme == .dark
-        let light=Color.white.opacity(dark ? 0.26:0.62)
-        let shade=Color.black.opacity(dark ? 0.22:0.07)
-        let bevel=LinearGradient(colors:[light,.white.opacity(0.08),shade,.white.opacity(dark ? 0.11:0.3)],startPoint:.top,endPoint:.bottom)
-        content
-            .background {
-                if solid {rim.fill(Color(nsColor:.windowBackgroundColor))}
-                else {
-                    rim.fill(.thinMaterial)
-                    rim.fill(Color(nsColor:.windowBackgroundColor).opacity(dark ? 0.38:0.25))
-                }
-            }
-            .glassEffect(.clear,in:rim)
-            .overlay {
-                rim.strokeBorder(bevel,lineWidth:1.1)
-                rim.inset(by:1).strokeBorder(bevel,lineWidth:3).blur(radius:1.8).opacity(0.45)
-            }
-            .clipShape(rim)
-            .shadow(color:.black.opacity(dark ? 0.24:0.11),radius:4,y:2)
+
+    @ViewBuilder func body(content:Content)->some View {
+        if solid {
+            content.background(Color(nsColor:.windowBackgroundColor),in:rim)
+                .overlay(rim.strokeBorder(.primary.opacity(0.12),lineWidth:1))
+        } else {
+            // The system draws the refraction, specular rim and shadow. Avoid
+            // tinting the backdrop or flattening it into an opaque layer.
+            content.glassEffect(.clear,in:rim)
+        }
     }
 }
 struct DockCard: View {
     @ObservedObject var model:StateModel
     let owner:DockController
-    @Environment(\.colorScheme) private var scheme
     @AppStorage("dockTitles") var titles=true
     var demo=false
     var maxWidth:CGFloat?=nil
@@ -100,11 +88,11 @@ struct DockCard: View {
                                         HaloPlaceholder(fullscreen:shot.fullscreen,seed:shot.id)
                                     }
                                 }.frame(width:model.tile(shot)-10,height:model.height)
-                                 .background(Color.primary.opacity(0.045)).clipShape(RoundedRectangle(cornerRadius:11,style:.continuous))
+                                 .clipShape(RoundedRectangle(cornerRadius:11,style:.continuous))
                             }.padding(5).frame(width:model.tile(shot))
-                            .background(.primary.opacity(focus ? 0.085:0.022),in:RoundedRectangle(cornerRadius:17,style:.continuous))
+                            .background(Color.accentColor.opacity(focus ? 0.08:0),in:RoundedRectangle(cornerRadius:17,style:.continuous))
                             .overlay {
-                                RoundedRectangle(cornerRadius:17,style:.continuous).strokeBorder(focus ? Color.accentColor : Color.primary.opacity(scheme == .dark ? 0.13:0.07),lineWidth:focus ? 2.5:0.5)
+                                if focus {RoundedRectangle(cornerRadius:17,style:.continuous).strokeBorder(Color.accentColor,lineWidth:2.5)}
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain).onHover { inside in
                             withAnimation(.easeOut(duration:0.11)) {
