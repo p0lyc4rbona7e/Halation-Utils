@@ -103,6 +103,16 @@ struct SuiteSettings:View {
         Section {
             permission("Accessibility",dock.accessibility,false)
             permission("Screen & System Audio Recording",dock.recording,true)
+            if !dock.recording {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("Missing from the list?").fontWeight(.medium)
+                    Text("Use + under Screen & System Audio Recording and choose this copy of Halation Utils.").font(.callout).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Open System Settings"){dock.openRecordingSettings()}
+                        Button("Show App in Finder"){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
+                    }
+                }
+            }
         } header:{Text("Dynamic Dock access")} footer:{
             Text("Accessibility identifies Dock icons and switches windows. Screen access supplies thumbnails on hover. Images stay in memory. If macOS asks, quit and reopen Halation Utils.")
         }

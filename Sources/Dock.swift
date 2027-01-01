@@ -47,13 +47,17 @@ struct DockGlass:ViewModifier {
     @Environment(\.accessibilityReduceTransparency) var solid
     private let rim=RoundedRectangle(cornerRadius:27,style:.continuous)
     func body(content:Content)->some View {
-        let light=Color.white.opacity(scheme == .dark ? 0.44:0.78)
-        let shade=Color.black.opacity(scheme == .dark ? 0.20:0.09)
-        let bevel=LinearGradient(colors:[light,.white.opacity(0.08),shade,.white.opacity(0.35)],startPoint:.top,endPoint:.bottom)
+        let dark=scheme == .dark
+        let light=Color.white.opacity(dark ? 0.26:0.62)
+        let shade=Color.black.opacity(dark ? 0.22:0.07)
+        let bevel=LinearGradient(colors:[light,.white.opacity(0.08),shade,.white.opacity(dark ? 0.11:0.3)],startPoint:.top,endPoint:.bottom)
         content
             .background {
                 if solid {rim.fill(Color(nsColor:.windowBackgroundColor))}
-                else {rim.fill(.ultraThinMaterial).opacity(0.42)}
+                else {
+                    rim.fill(.thinMaterial)
+                    rim.fill(Color(nsColor:.windowBackgroundColor).opacity(dark ? 0.38:0.25))
+                }
             }
             .glassEffect(.clear,in:rim)
             .overlay {
@@ -61,12 +65,13 @@ struct DockGlass:ViewModifier {
                 rim.inset(by:1).strokeBorder(bevel,lineWidth:3).blur(radius:1.8).opacity(0.45)
             }
             .clipShape(rim)
-            .shadow(color:.black.opacity(0.16),radius:4,y:2)
+            .shadow(color:.black.opacity(dark ? 0.24:0.11),radius:4,y:2)
     }
 }
 struct DockCard: View {
     @ObservedObject var model:StateModel
     let owner:DockController
+    @Environment(\.colorScheme) private var scheme
     @State var hovered:CGWindowID?
     var body:some View {
         if !model.shots.isEmpty {
@@ -88,11 +93,11 @@ struct DockCard: View {
                                         HaloPlaceholder(fullscreen:shot.fullscreen,seed:shot.id)
                                     }
                                 }.frame(width:model.tile(shot)-10,height:model.height)
-                                 .background(.black.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius:11,style:.continuous))
+                                 .background(Color.primary.opacity(0.045)).clipShape(RoundedRectangle(cornerRadius:11,style:.continuous))
                             }.padding(5).frame(width:model.tile(shot))
-                            .background(.primary.opacity(focus ? 0.12:0.035),in:RoundedRectangle(cornerRadius:17,style:.continuous))
+                            .background(.primary.opacity(focus ? 0.085:0.022),in:RoundedRectangle(cornerRadius:17,style:.continuous))
                             .overlay {
-                                RoundedRectangle(cornerRadius:17,style:.continuous).strokeBorder(focus ? Color.accentColor : Color.white.opacity(0.17),lineWidth:focus ? 3:0.5)
+                                RoundedRectangle(cornerRadius:17,style:.continuous).strokeBorder(focus ? Color.accentColor : Color.primary.opacity(scheme == .dark ? 0.13:0.07),lineWidth:focus ? 2.5:0.5)
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain).onHover { inside in
                             withAnimation(.easeOut(duration:0.11)) {
@@ -200,12 +205,25 @@ class DockController: NSObject, ObservableObject {
         }
     }
     func requestAccess(_ screen:Bool) {
-        if screen {_ = CGRequestScreenCaptureAccess()}
-        else {_ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)}
+        if screen {
+            // Request the same ScreenCaptureKit service used for Dock thumbnails.
+            Task { @MainActor in
+                _ = try? await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+                updateAccess()
+                if !recording {openRecordingSettings()}
+            }
+            return
+        }
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
         updateAccess()
-        if !(screen ? recording : accessibility) {
-            let page=screen ? "Privacy_ScreenCapture":"Privacy_Accessibility"
+        if !accessibility {
+            let page="Privacy_Accessibility"
             if let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?"+page) {NSWorkspace.shared.open(url)}
+        }
+    }
+    func openRecordingSettings(){
+        if let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
         }
     }
     func showApp(_ shot:Shot?){
