@@ -1,0 +1,247 @@
+import AppKit
+import SwiftUI
+import IOKit.ps
+import EventKit
+import Intents
+
+func feedback() {
+    if UserDefaults.standard.bool(forKey:"feedback") {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment,performanceTime:.now)
+    }
+}
+
+enum Drawer:String,CaseIterable {
+    case music = "Music", files = "File shelf", timer = "Timer", clips = "Clipboard", downloads = "Downloads"
+    var icon:String {
+        switch self {
+        case .music:return "music.note"
+        case .files:return "tray"
+        case .timer:return "timer"
+        case .clips:return "clipboard"
+        case .downloads:return "arrow.down.circle"
+        }
+    }
+}
+
+struct Clip:Identifiable {
+    let id = UUID()
+    let text:String?
+    let image:NSImage?
+}
+
+final class Activity:ObservableObject {
+    static let shared = Activity()
+    let prefs:UserDefaults
+    @Published var drawer:Drawer = .files
+    @Published var mini = false
+    var panes:[Drawer] { mini ? Drawer.allCases : Array(Drawer.allCases.dropFirst()) }
+    func configureMini(_ enabled:Bool) {
+        guard enabled != mini else { return }
+        mini = enabled
+        let stored = prefs.string(forKey:enabled ? "lastMiniPane" : "lastPane") ?? ""
+        drawer = Drawer(rawValue:stored).flatMap { panes.contains($0) ? $0 : nil } ?? (enabled ? .music : .files)
+    }
+    func select(_ pane:Drawer) {
+        drawer = pane
+        prefs.set(pane.rawValue,forKey:mini ? "lastMiniPane" : "lastPane")
+    }
+    @Published var clips = [Clip]()
+    @Published var downloads = [URL]()
+    @Published var remaining = 0
+    @Published var paused = false
+    @Published var finished = false
+    @Published var minutes = 5
+    @Published var charge:String?
+    @Published var focused = false
+    @Published var meeting:String?
+    @Published var calendarNote = ""
+    @Published var focusNote = ""
+    @Published var downloadNote = ""
+    @Published var copied:UUID?
+    var total = 0
+    var end:Date?
+    var timerVisible:Bool { remaining > 0 || finished }
+    var label:String { String(format:"%02d:%02d",remaining/60,remaining%60) }
+    init(_ prefs:UserDefaults = .standard) {
+        self.prefs = prefs
+        drawer = Drawer(rawValue:prefs.string(forKey:"lastPane") ?? "") ?? .files
+        if drawer == .music { drawer = .files }
+        let deadline = prefs.double(forKey:"timerEnd")
+        total = prefs.integer(forKey:"timerTotal")
+        if deadline > Date().timeIntervalSince1970 && total > 0 {
+            end = Date(timeIntervalSince1970:deadline)
+            remaining = Int(ceil(end!.timeIntervalSinceNow))
+        } else if prefs.integer(forKey:"pausedSeconds") > 0 && total > 0 {
+            paused = true
+            remaining = prefs.integer(forKey:"pausedSeconds")
+        }
+    }
+    func persist() {
+        prefs.set(total,forKey:"timerTotal")
+        prefs.set(end?.timeIntervalSince1970 ?? 0,forKey:"timerEnd")
+        prefs.set(paused ? remaining : 0,forKey:"pausedSeconds")
+    }
+    func start(_ seconds:Int) {
+        total = seconds
+        remaining = seconds
+        end = Date().addingTimeInterval(Double(seconds))
+        paused = false
+        finished = false
+        persist()
+    }
+    func pause() {
+        guard remaining > 0 else { return }
+        paused.toggle()
+        end = paused ? nil : Date().addingTimeInterval(Double(remaining))
+        persist()
+    }
+    func cancel() {
+        end = nil
+        paused = false
+        finished = false
+        remaining = 0
+        persist()
+    }
+    func updateClock(_ now:Date) {
+        guard let end else { return }
+        let seconds = max(0,Int(ceil(end.timeIntervalSince(now))))
+        if seconds != remaining { remaining = seconds }
+        if seconds == 0 {
+            self.end = nil
+            finished = true
+            persist()
+            if prefs === UserDefaults.standard { NSSound.beep(); feedback() }
+        }
+    }
+
+    private var pasteCount:Int?
+    func copy(_ item:Clip) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        if let text = item.text { board.setString(text,forType:.string) }
+        else if let image = item.image { board.writeObjects([image]) }
+        pasteCount = board.changeCount
+        copied = item.id
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.9) { self.copied = nil }
+    }
+    func watchClipboard(_ input:NSPasteboard? = nil) {
+        guard prefs.bool(forKey:"clipboard") else {
+            pasteCount = nil
+            if !clips.isEmpty { clips.removeAll() }
+            return
+        }
+        let board = input ?? NSPasteboard.general
+        let previous = pasteCount
+        pasteCount = board.changeCount
+        guard let previous,previous != pasteCount,let types = board.types else { return }
+        let excluded = ["org.nspasteboard.ConcealedType","org.nspasteboard.TransientType","org.nspasteboard.AutoGeneratedType","com.agilebits.onepassword","com.apple.is-remote-clipboard"]
+        guard !types.contains(where:{excluded.contains($0.rawValue) || $0 == .fileURL}) else { return }
+        if let text = board.string(forType:.string), !text.isEmpty, text.utf8.count <= 100_000 {
+            clips.removeAll { $0.text == text }
+            clips.insert(Clip(text:text,image:nil),at:0)
+        } else if let type = board.availableType(from:[.png,.tiff]),let data = board.data(forType:type),data.count < 8_000_000,let image = NSImage(data:data) {
+            clips.insert(Clip(text:nil,image:image),at:0)
+        }
+        if clips.count > 10 { clips.removeLast() }
+    }
+
+    private var scanning = false
+    func refreshDownloads() {
+        guard prefs.bool(forKey:"downloads") else {
+            if !downloads.isEmpty { downloads.removeAll() }
+            return
+        }
+        guard !scanning else { return }
+        scanning = true
+        DispatchQueue.global(qos:.utility).async {
+            let folder = FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first!
+            let keys:Set<URLResourceKey> = [.creationDateKey,.contentModificationDateKey,.isRegularFileKey,.addedToDirectoryDateKey]
+            let urls = try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:Array(keys),options:.skipsHiddenFiles)
+            let recent = (urls ?? []).compactMap { url -> (URL,Date)? in
+                guard !["part","download","crdownload","tmp"].contains(url.pathExtension.lowercased()),
+                      let values = try? url.resourceValues(forKeys:keys),values.isRegularFile == true,
+                      let date = values.addedToDirectoryDate ?? values.creationDate ?? values.contentModificationDate,
+                      date.timeIntervalSinceNow > -900 else { return nil }
+                return (url,date)
+            }.sorted { $0.1 > $1.1 }.prefix(8).map { $0.0 }
+            DispatchQueue.main.async {
+                self.scanning = false
+                guard self.prefs.bool(forKey:"downloads") else { return }
+                if self.downloads != recent { self.downloads = recent }
+                let note = urls == nil ? "Allow Downloads access in Privacy & Security." : ""
+                if self.downloadNote != note { self.downloadNote = note }
+            }
+        }
+    }
+
+    private var plugged:Bool?
+    func battery() {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return }
+        for source in list {
+            guard let dict = IOPSGetPowerSourceDescription(info,source)?.takeUnretainedValue() as? [String:Any],
+                  dict[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                  let percent = dict[kIOPSCurrentCapacityKey] as? Int else { continue }
+            let connected = dict[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
+            if connected && plugged == false && prefs.bool(forKey:"charging") {
+                charge = "\(percent)%"
+                DispatchQueue.main.asyncAfter(deadline:.now()+3.5) { self.charge = nil }
+            }
+            if !connected && charge != nil { charge = nil }
+            plugged = connected
+        }
+    }
+
+    private let store = EKEventStore()
+    private var calendarBusy = false
+    func calendar(request:Bool = false) {
+        guard prefs.bool(forKey:"calendar") else { if meeting != nil { meeting = nil }; return }
+        let status = EKEventStore.authorizationStatus(for:.event)
+        if status == .notDetermined && request {
+            let callback:EKEventStoreRequestAccessCompletionHandler = { _,_ in DispatchQueue.main.async { self.calendar() } }
+            if #available(macOS 14,*) { store.requestFullAccessToEvents(completion:callback) }
+            else { store.requestAccess(to:.event,completion:callback) }
+            return
+        }
+        let allowed:Bool
+        if #available(macOS 14,*) { allowed = status == .fullAccess } else { allowed = status == .authorized }
+        guard allowed else { meeting = nil; calendarNote = "Allow calendar access in Privacy & Security."; return }
+        guard !calendarBusy else { return }
+        calendarBusy = true
+        DispatchQueue.global(qos:.utility).async {
+            let now = Date()
+            let pred = self.store.predicateForEvents(withStart:now,end:now.addingTimeInterval(900),calendars:nil)
+            let next = self.store.events(matching:pred).filter {
+                !$0.isAllDay && $0.startDate > now && $0.status != .canceled &&
+                !($0.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false)
+            }.min { $0.startDate < $1.startDate }
+            let text = next.map { "\(max(1,Int(ceil($0.startDate.timeIntervalSince(now)/60))))m  ·  \($0.title ?? "Event")" }
+            DispatchQueue.main.async {
+                self.calendarBusy = false
+                self.calendarNote = ""
+                self.meeting = self.prefs.bool(forKey:"calendar") ? text : nil
+            }
+        }
+    }
+    func focus(request:Bool = false) {
+        guard prefs.bool(forKey:"focus") else { if focused { focused = false }; return }
+        let center = INFocusStatusCenter.default
+        if center.authorizationStatus == .notDetermined && request {
+            center.requestAuthorization { _ in DispatchQueue.main.async { self.focus() } }
+            return
+        }
+        let active = center.focusStatus.isFocused
+        if focused != (active == true) { focused = active == true }
+        let note = active == nil ? "Focus status unavailable. Check Share Focus Status and permissions." : ""
+        if focusNote != note { focusNote = note }
+    }
+    private var cycle = 0
+    func tick(shelf:Shelf) {
+        updateClock(Date())
+        watchClipboard()
+        if cycle % 4 == 0 { battery(); focus() }
+        if cycle % 10 == 0 { refreshDownloads(); if !FileSource.trackingMenu { shelf.clean() } }
+        if cycle % 60 == 0 { calendar() }
+        cycle = (cycle+1)%120
+    }
+}

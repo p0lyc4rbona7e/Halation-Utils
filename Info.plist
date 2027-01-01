@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.kayla.halationutils</string>
+<key>CFBundleIconFile</key><string>App</string>
+<key>CFBundleName</key><string>Halation Utils</string>
+<key>CFBundleExecutable</key><string>HalationUtils</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSUIElement</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>Show the current track and control playback in Spotify and Apple Music.</string>
+<key>NSCalendarsUsageDescription</key><string>Show the next event on your notch when it starts within 15 minutes.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Read upcoming calendar events for the notch countdown.  Halation Utils does not edit events.</string>
+<key>NSFocusStatusUsageDescription</key><string>Show a moon when Focus is active.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Measure playback levels locally for the waveform. Audio is not stored or transmitted.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Show recently downloaded files in the notch for 15 minutes.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Watch for newly saved screenshots when automatic shelf capture is enabled.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Watch for new screenshots if you save them in Documents and enable automatic shelf capture.</string>
+</dict></plist>
