@@ -80,7 +80,7 @@ struct SuiteSettings:View {
                                 Picker("Hover delay",selection:$delay) {
                                     Text("Short").tag(0.16);Text("Standard").tag(0.34);Text("Long").tag(0.6)
                                 }
-                                Toggle("Include windows from other Spaces",isOn:$spaces)
+                                Toggle("Include windows from other Spaces",isOn:$spaces).onChange(of:spaces){dock.indexSpace()}
                             }.disabled(!enabled)
                             if enabled {access}
                         }

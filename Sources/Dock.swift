@@ -23,7 +23,7 @@ struct Target {
 }
 struct Shot: Identifiable {
     let id: CGWindowID
-    let image: NSImage?
+    var image: NSImage?
     let offscreen: Bool
     let frame: CGRect
     let title: String
@@ -169,7 +169,7 @@ class DockController: NSObject, ObservableObject {
     }
     @objc func indexSpace(){
         dismiss()
-        guard active,accessibility,UserDefaults.standard.bool(forKey:"dockOtherSpaces") else{return}
+        guard active,accessibility,UserDefaults.standard.bool(forKey:"dockOtherSpaces") else{known.removeAll();fullscreenWindows.removeAll();return}
         fullscreenWindows=fullscreenWindows.filter{NSRunningApplication(processIdentifier:$0.key) != nil}
         if let pid=NSWorkspace.shared.frontmostApplication?.processIdentifier {
             let app=AXUIElementCreateApplication(pid)
@@ -308,7 +308,7 @@ class DockController: NSObject, ObservableObject {
             defer {busy=false}
             do {
                 let result=pictures ? try? await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:false) : nil
-                let content=(windows:result?.windows ?? [],displays:result?.displays ?? [])
+                let content=result?.windows ?? []
                 var shots=[Shot]()
                 @MainActor func valid()->Bool {
                     active && generation==token && model.target.app?.processIdentifier==pid &&
@@ -328,62 +328,60 @@ class DockController: NSObject, ObservableObject {
                     let kind=attr(w,"AXSubrole") as? String
                     return kind=="AXStandardWindow" || kind=="AXDialog" || attr(w,"AXFullScreen") as? Bool == true
                 }
-                var pool=content.windows.filter {
-                    $0.owningApplication?.processID==pid && $0.windowLayer==0 &&
-                    $0.frame.width>90 && $0.frame.height>60
+                let otherSpaces=UserDefaults.standard.bool(forKey:"dockOtherSpaces")
+                var pool=SpaceWindow.catalog(pids:[pid],shared:content,otherSpaces:otherSpaces)[pid] ?? []
+                for w in content where w.owningApplication?.processID==pid && w.windowLayer==0 {
+                    known[w.windowID]=w
                 }
-                for w in pool {known[w.windowID]=w}
-                var ids=Set(pool.map(\.windowID))
-                for w in known.values where pictures && w.owningApplication?.processID==pid && ids.insert(w.windowID).inserted {
-                    pool.append(w)
-                }
-                var pairs=[(AXUIElement?,SCWindow?,CGRect,String)]()
+                var pairs=[(AXUIElement?,SpaceWindow?,CGRect,String)]()
                 for element in windows {
                     guard let frame=rect(element) ?? anchorScreen?.frame else{continue}
                     let title=attr(element,"AXTitle") as? String ?? ""
-                    let exact=pool.firstIndex{$0.frame==frame && $0.title==title}
-                    let titled=pool.firstIndex{!title.isEmpty && $0.title==title}
-                    let index=exact ?? titled ?? pool.firstIndex{$0.frame==frame}
-                    let w=index.map{pool.remove(at:$0)}
-                    pairs.append((element,w,frame,title.isEmpty ? model.target.name:title))
+                    let index=SpaceWindow.match(in:pool,title:title,frame:frame)
+                    let item=index.map{pool.remove(at:$0)}
+                    guard otherSpaces || item?.visible==true else{continue}
+                    pairs.append((element,item,frame,title.isEmpty ? (item?.title ?? model.target.name):title))
                 }
-                for w in pool where !w.isOnScreen && content.windows.contains(where:{$0.windowID==w.windowID}) && content.displays.contains(where:{abs($0.frame.width-w.frame.width)<3 && abs($0.frame.height-w.frame.height)<3}) {
-                    pairs.append((nil,w,w.frame,w.title ?? model.target.name))
+                // An off-Space window may have neither an AX handle nor an SCWindow.
+                // Keep the WindowServer ID so it still gets a stable placeholder card.
+                for item in pool where item.include(otherSpaces:otherSpaces,identified:false) {
+                    if item.visible && !windows.isEmpty {continue}
+                    pairs.append((nil,item,item.frame,item.title))
                 }
-                if listed==nil || (listed?.isEmpty==false && windows.isEmpty) {
-                    for w in pool where w.isOnScreen && content.windows.contains(where:{$0.windowID==w.windowID}) && !(w.title ?? "").isEmpty {
-                        pairs.append((nil,w,w.frame,w.title ?? model.target.name))
+                var captures=[(Int,SCWindow)]()
+                for (element,item,frame,title) in pairs {
+                    let id=item?.id ?? (0x80000000 | UInt32(truncatingIfNeeded:CFHash(element)))
+                    let full=item?.full==true || (element.map{attr($0,"AXFullScreen") as? Bool == true} ?? false)
+                    let previous=pictures ? model.shots.first{$0.id==id && $0.title==title} : nil
+                    if pictures,let source=known[id],source.owningApplication?.processID==pid {
+                        captures.append((shots.count,source))
                     }
+                    shots.append(Shot(id:id,image:previous?.image,offscreen:item?.visible != true,frame:frame,title:title.isEmpty ? model.target.name:title,element:element,fullscreen:full))
                 }
-                if result != nil && !UserDefaults.standard.bool(forKey:"dockOtherSpaces") {
-                    pairs.removeAll { pair in
-                        guard let w=pair.1 else{return true}
-                        return !content.windows.contains{$0.windowID==w.windowID && $0.isOnScreen}
-                    }
+                guard valid() else{return}
+                let prior=model.shots.map(\.id)
+                func ordered(_ items:[Shot])->[Shot] {
+                    items.sorted{(prior.firstIndex(of:$0.id) ?? Int.max) < (prior.firstIndex(of:$1.id) ?? Int.max)}
                 }
-                for (element,w,frame,title) in pairs {
+                if shots.isEmpty {panel.orderOut(nil); model.shots=[];return}
+                // Publish discovery before capture so a slow Space cannot stall the strip.
+                model.shots=ordered(shots)
+                position()
+                for (index,w) in captures {
                     guard valid() else{return}
-                    var preview:NSImage?
-                    if let w,pictures {
+                    if pictures {
+                        let frame=shots[index].frame
                         let config=SCStreamConfiguration()
                         config.width=Int(min(640,360*frame.width/frame.height))
                         config.height=max(1,Int(CGFloat(config.width)*frame.height/frame.width))
                         config.showsCursor=false;config.ignoreShadowsSingleWindow=true
                         if let image=try? await SCScreenshotManager.captureImage(contentFilter:SCContentFilter(desktopIndependentWindow:w),configuration:config){
-                            if !isEmptyFrame(image) {preview=NSImage(cgImage:image,size:.zero)}
+                            if !isEmptyFrame(image) {shots[index].image=NSImage(cgImage:image,size:.zero)}
                         }
                     }
-                    let id=w?.windowID ?? (0x80000000 | UInt32(truncatingIfNeeded:CFHash(element)))
-                    let full=element.map{attr($0,"AXFullScreen") as? Bool == true} ?? true
-                    shots.append(Shot(id:id,image:preview,offscreen:w?.isOnScreen != true || !content.windows.contains(where:{$0.windowID==id}),frame:frame,title:title.isEmpty ? model.target.name:title,element:element,fullscreen:full))
+                    guard valid() else{return}
+                    model.shots=ordered(shots)
                 }
-                guard valid() else{return}
-                let prior=model.shots.map(\.id)
-                shots.sort{ (prior.firstIndex(of:$0.id) ?? Int.max) < (prior.firstIndex(of:$1.id) ?? Int.max) }
-
-                if shots.isEmpty {panel.orderOut(nil)}
-                model.shots=shots
-                position()
             }
         }
     }

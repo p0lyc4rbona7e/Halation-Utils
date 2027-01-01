@@ -14,7 +14,7 @@ The local DMG is built for the Mac that created it. It uses an ad hoc signature 
 
 - **Dynamic Notch** includes playback, the file shelf, timers, layout and color settings. Optional integrations can request access to music apps, folders, screen audio, Focus or Calendar. Clipboard history is optional and held in memory.
 - **Dynamic Dock** uses Accessibility to find icons and activate windows. Screen Recording supplies window thumbnails. Images are requested on hover and held in memory. Turn off other Spaces in Dock settings to limit previews to visible windows.
-- Window previews adapt to window shape and scroll when the strip is too wide. A moving color field marks a window that macOS identifies without supplying an image. Reduce Motion freezes the effect. If neither API identifies a window, the app shows no card.
+- Window previews adapt to window shape and scroll when the strip is too wide. A moving color field marks a window that macOS identifies without supplying an image. Reduce Motion freezes the effect. WindowServer metadata lets the app show a card even when a window is absent from Accessibility and ScreenCaptureKit. The optional SkyLight lookup checks Space membership without moving windows.
 - The Notch overlay uses an optional private SkyLight interface with an AppKit fallback. Future OS versions may change its behavior.
 
 ## Build
@@ -25,4 +25,4 @@ Install the Swift toolchain and macOS 26 SDK from Xcode or Command Line Tools. R
 
 Turn off Open at Login, quit from the halo menu, then move Halation Utils to the Trash. Permissions can be removed in System Settings under Privacy & Security.
 
-Run `./test.sh` to check Dock sizing across window shapes and module sizes.
+Run `./test.sh` for sizing and Space matching checks. In a desktop session, `build/layout-tests --live` compares other-Space window IDs to the Dock card model without taking screenshots. It prints aggregate counts only.
