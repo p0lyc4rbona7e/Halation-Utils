@@ -1,31 +1,56 @@
 # Halation Utils
 
-One menu-bar app for Dynamic Notch and Dynamic Dock on macOS 26. Click the halo to toggle either module or open Settings. Both can be off at the same time.
+Control music from the notch and switch windows from the Dock. Halation Utils lives in the menu bar, where you can turn either feature on or off.
+
+**[Download for Apple silicon ↓](https://github.com/p0lyc4rbona7e/Halation-Utils/releases/latest/download/Halation-Utils-arm64.dmg)** · macOS 26 or later · [Release notes](https://github.com/p0lyc4rbona7e/Halation-Utils/releases/latest)
+
+## Dynamic Notch
+
+![Expanded notch with sample album art, playback controls, a waveform and a five-minute timer](dynamic-notch.png)
+
+Hover over the notch to change tracks, start a timer, or pick up files from the shelf. Choose Classic, Compact, Mini, or Side by Side. You can also pin files, collect screenshots, and match the controls to the album artwork.
+
+## Dynamic Dock
+
+![Dock preview showing a landscape thumbnail and a full-screen window placeholder on a curved glass panel](dynamic-dock.png)
+
+Hover over a Dock icon and click a thumbnail to bring that window forward. The strip adapts to the shape and number of windows. When macOS identifies a window on another Space but cannot supply an image, Halation shows a colored placeholder.
+
+In **Settings → Dynamic Dock**, try different sizes, hover delays, and refresh rates in the live preview. You can hide titles, turn off placeholder motion, or enable edge refraction. Both pictures above use sample content.
 
 ## Install
 
-1. Open **Halation Utils.dmg** and drag **Halation Utils** to **Applications**.
-2. Open the app from Applications. Choose the features you want in General.
-3. For Dock previews, use the two Allow buttons. If macOS requests a restart, reopen Halation Utils from Applications.
+1. [Download the DMG](https://github.com/p0lyc4rbona7e/Halation-Utils/releases/latest/download/Halation-Utils-arm64.dmg), open it, and drag **Halation Utils** to **Applications**.
+2. Eject the disk image and open **Halation Utils** from Applications.
+3. Click the halo in the menu bar and choose **Settings → General**. Enable the modules you want. If you use Dynamic Dock, grant the two permissions below and reopen the app if prompted.
 
-The local DMG is built for the Mac that created it. It uses an ad hoc signature by default. A copy downloaded from the internet may be blocked by Gatekeeper. Public distribution requires a Developer ID signature and notarization for a smooth first launch.
+> **First launch**  
+> This build is ad hoc signed and has not been notarized by Apple. macOS may block the first launch. Only proceed if you trust the download. See [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445).
 
-## Features and permissions
+## Permissions and privacy
 
-- **Dynamic Notch** includes playback, the file shelf, timers, layout and color settings. Optional integrations can request access to music apps, folders, screen audio, Focus or Calendar. Clipboard history is optional and held in memory.
-- **Dynamic Dock** uses Accessibility to find icons and activate windows. Screen Recording supplies window thumbnails. Images are requested on hover and held in memory. Turn off other Spaces in Dock settings to limit previews to visible windows.
-- Optional **Edge refraction** samples the display region directly behind the panel at the thumbnail refresh interval, excluding Halation itself. Only the narrow lens edge is retained in memory while the panel is open. Disable this setting to keep native glass without background sampling. Reduce Transparency uses a solid background instead.
-- Dock settings show sample cards until you hover over a real Dock icon. The preview mirrors the same cards in memory. Adjust size, hover delay, titles, placeholder animation and refresh interval there.
-- Full-screen Spaces use macOS tile window IDs when available to exclude auxiliary surfaces without merging same-sized windows in Split View.
-- Window previews adapt to window shape and scroll when the strip is too wide. A moving color field marks a window that macOS identifies without supplying an image. Reduce Motion freezes the effect. WindowServer metadata lets the app show a card even when a window is absent from Accessibility and ScreenCaptureKit. The optional SkyLight lookup checks Space membership without moving windows.
-- The Notch overlay uses an optional private SkyLight interface with an AppKit fallback. Future OS versions may change its behavior.
+| Permission | What it enables |
+| --- | --- |
+| Accessibility | Detects the Dock icon under the pointer and brings the selected window forward. |
+| Screen & System Audio Recording | Supplies thumbnails on hover. Optional edge refraction samples the region behind the panel. Halation processes the preview images in memory. |
+| Optional Notch permissions | Features such as playback controls, calendar events, folder monitoring, Focus, and audio-reactive artwork may request additional access. |
 
-## Build
+If Halation is missing from a permission list, open **System Settings → Privacy & Security**, choose the permission, and use **+** to add the app from Applications. The optional clipboard history keeps up to ten items in memory and can include sensitive content.
 
-Install the Swift toolchain and macOS 26 SDK from Xcode or Command Line Tools. Run `./build.sh` for the app or `./package.sh` for the disk image. Both write to `build/`. Set SIGN_IDENTITY to select a signing identity. Packaging does not notarize or upload artifacts.
+## Build and test
 
-## Remove
+Use the Swift toolchain and the macOS 26 SDK from Xcode or Command Line Tools.
 
-Turn off Open at Login, quit from the halo menu, then move Halation Utils to the Trash. Permissions can be removed in System Settings under Privacy & Security.
+```sh
+./test.sh
+./build.sh
+./package.sh
+```
 
-Run `./test.sh` for sizing and Space matching checks. In a desktop session, `build/layout-tests --live` compares other-Space window IDs to the Dock card model without taking screenshots. It prints aggregate counts only.
+The scripts build for the current Mac’s architecture. Look in `build/` for the app and disk image. Set `SIGN_IDENTITY` to choose a signing identity. Packaging does not notarize or upload the app.
+
+For a live check of window detection, run `build/layout-tests --live` after the tests. It reports window counts without taking screenshots. Halation uses optional private SkyLight interfaces for Space membership and notch placement. These can change with macOS updates.
+
+## Uninstall
+
+Turn off **Open at Login**, quit from the halo menu, and move Halation Utils to the Trash. You can remove its permissions in **System Settings → Privacy & Security**.
