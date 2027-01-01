@@ -24,3 +24,5 @@ Install the Swift toolchain and macOS 26 SDK from Xcode or Command Line Tools. R
 ## Remove
 
 Turn off Open at Login, quit from the halo menu, then move Halation Utils to the Trash. Permissions can be removed in System Settings under Privacy & Security.
+
+Run `./test.sh` to check Dock sizing across window shapes and module sizes.
