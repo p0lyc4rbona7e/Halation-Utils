@@ -71,3 +71,29 @@ if CommandLine.arguments.contains("--live") {
     }
     print("Off-Space IDs represented in the Dock card model with capture disabled:",checked)
 }
+
+// A stripe crossing the lens must shift near the rim, never across the center.
+let lensSize=CGSize(width:264,height:164)
+let pattern=CGContext(data:nil,width:528,height:328,bitsPerComponent:8,bytesPerRow:528*4,space:DockLens.colorSpace,bitmapInfo:DockLens.format)!
+pattern.scaleBy(x:2,y:2)
+for i in 0..<40 {
+    pattern.setFillColor(i%2==0 ? NSColor.systemTeal.cgColor:NSColor.systemIndigo.cgColor)
+    pattern.fill(CGRect(x:i*8,y:0,width:8,height:164))
+}
+pattern.setFillColor(NSColor.white.cgColor)
+for i in 0..<12 {pattern.fill(CGRect(x:0,y:i*14,width:264,height:2))}
+let original=pattern.makeImage()!
+let edge=DockLens.render(original,points:lensSize)!
+let bytes=edge.dataProvider!.data!
+let ptr=CFDataGetBytePtr(bytes)!
+func alpha(_ x:Int,_ y:Int)->UInt8 {ptr[y*edge.bytesPerRow+x*4+3]}
+precondition(alpha(0,0)==0 && alpha(264,164)==0 && alpha(16,16)==0)
+precondition(alpha(20,160)>150 && alpha(160,20)>150 && alpha(34,34)>100)
+precondition(DockLens.crop(frame:CGRect(x:-900,y:50,width:300,height:140),screen:CGRect(x:-1440,y:-100,width:1440,height:900))==CGRect(x:540,y:610,width:300,height:140))
+let from=original.dataProvider!.data!
+let source=CFDataGetBytePtr(from)!
+let testOffset=164*edge.bytesPerRow+20*4
+precondition(abs(Int(ptr[testOffset+1])*255/Int(ptr[testOffset+3])-Int(source[testOffset+1]))>25)
+pattern.draw(edge,in:CGRect(origin:.zero,size:lensSize))
+try! NSBitmapImageRep(cgImage:pattern.makeImage()!).representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"build/lens-test.png"))
+print("Refraction displacement, transparent center, corners and display coordinates passed")

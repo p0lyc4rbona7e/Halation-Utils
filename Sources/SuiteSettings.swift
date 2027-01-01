@@ -25,6 +25,7 @@ struct SuiteSettings:View {
     @AppStorage("previewSize") var size=0
     @AppStorage("dockTitles") var titles=true
     @AppStorage("dockCadence") var cadence=1.0
+    @AppStorage("dockRefraction") var refraction=false
     @AppStorage("dockMotion") var motion=true
     @State var page=0
     @State var login=SMAppService.mainApp.status
@@ -81,6 +82,8 @@ struct SuiteSettings:View {
                         } else {
                             Toggle("Enable Dynamic Dock",isOn:Binding(get:{enabled},set:app.setDock))
                             Section("Window previews") {
+                                Toggle("Edge refraction",isOn:$refraction).onChange(of:refraction){dock.dismiss()}
+                                    .help("Samples the screen behind the preview while open. The edge is processed in memory.")
                                 Picker("Size",selection:Binding(get:{size},set:dock.resize)) {
                                     Text("Compact").tag(0);Text("Medium").tag(1);Text("Large").tag(2)
                                 }

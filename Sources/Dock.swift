@@ -33,6 +33,7 @@ struct Shot: Identifiable {
 }
 class StateModel: ObservableObject {
     @Published var target = Target(url:URL(fileURLWithPath:"/System/Library/CoreServices/Finder.app"))
+    @Published var rim:CGImage?
     @Published var shots = [Shot]()
     @Published var size = min(2,max(0,UserDefaults.standard.integer(forKey:"previewSize")))
     @Published var limit:CGFloat=900
@@ -45,16 +46,22 @@ class StateModel: ObservableObject {
 }
 struct DockGlass:ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var solid
-    private let rim=RoundedRectangle(cornerRadius:27,style:.continuous)
+    let image:CGImage?
+    @AppStorage("dockRefraction") private var enabled=false
+    private let rim=RoundedRectangle(cornerRadius:DockLens.radius,style:.circular)
 
     @ViewBuilder func body(content:Content)->some View {
         if solid {
             content.background(Color(nsColor:.windowBackgroundColor),in:rim)
                 .overlay(rim.strokeBorder(.primary.opacity(0.12),lineWidth:1))
         } else {
-            // The system draws the refraction, specular rim and shadow. Avoid
-            // tinting the backdrop or flattening it into an opaque layer.
             content.glassEffect(.clear,in:rim)
+                .overlay {
+                    if enabled,let image {
+                        Image(decorative:image,scale:1).resizable().padding(-DockLens.inset)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
         }
     }
 }
@@ -63,6 +70,7 @@ struct DockCard: View {
     let owner:DockController
     @AppStorage("dockTitles") var titles=true
     var demo=false
+    var sampleRim:CGImage?=nil
     var maxWidth:CGFloat?=nil
     var viewport:CGFloat {min(model.limit,model.total,maxWidth ?? .infinity)}
     @State var hovered:CGWindowID?
@@ -103,7 +111,7 @@ struct DockCard: View {
                 }
             }.scrollDisabled(model.total<=viewport).frame(width:viewport,height:model.height+(titles ? 32:10))
             .padding(10)
-            .modifier(DockGlass())
+            .modifier(DockGlass(image:demo ? sampleRim:model.rim))
             .padding(8)
         }
     }
@@ -121,6 +129,7 @@ class DockController: NSObject, ObservableObject {
     var iconFrame = CGRect.zero
     var anchorScreen: NSScreen?
 
+    var rimBusy=false
     var generation=0
     var fullscreenWindows=[pid_t:[AXUIElement]]()
     var known=[CGWindowID:SCWindow]()
@@ -189,10 +198,11 @@ class DockController: NSObject, ObservableObject {
             if known.count>256 {known.removeAll()}
         }
     }
-    func dismiss(){generation+=1;panel.orderOut(nil);model.shots=[];candidate=nil;bridge = .zero;next = .distantPast}
-    func select(_ t:Target){if model.target.url != t.url {generation+=1;panel.orderOut(nil);model.shots=[];model.target=t;next = .distantPast}}
+    func dismiss(){generation+=1;panel.orderOut(nil);model.rim=nil;model.shots=[];candidate=nil;bridge = .zero;next = .distantPast}
+    func select(_ t:Target){if model.target.url != t.url {generation+=1;panel.orderOut(nil);model.rim=nil;model.shots=[];model.target=t;next = .distantPast}}
     func present(_ frame:CGRect){
         let visible=panel.isVisible
+        model.rim=nil
         panel.setFrame(frame,display:true)
         if !visible {
             panel.alphaValue=0;panel.orderFrontRegardless()
@@ -359,10 +369,11 @@ class DockController: NSObject, ObservableObject {
                 func ordered(_ items:[Shot])->[Shot] {
                     items.sorted{(prior.firstIndex(of:$0.id) ?? Int.max) < (prior.firstIndex(of:$1.id) ?? Int.max)}
                 }
-                if shots.isEmpty {panel.orderOut(nil); model.shots=[];return}
+                if shots.isEmpty {panel.orderOut(nil); model.rim=nil; model.shots=[];return}
                 // Publish discovery before capture so a slow Space cannot stall the strip.
                 model.shots=ordered(shots)
                 position()
+                updateRim(result,token:token)
                 for (index,w) in captures {
                     guard valid() else{return}
                     if pictures {
